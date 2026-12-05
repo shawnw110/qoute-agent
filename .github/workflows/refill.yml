@@ -1,0 +1,38 @@
+name: Refill quotes
+
+on:
+  schedule:
+    - cron: "23 5 * * *"    # 12:23am ET every day, away from the post times
+  workflow_dispatch:         # "Run workflow" to check now
+    inputs:
+      force:
+        description: "Write a batch even if there are plenty of quotes left"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write            # lets it save new quotes to quotes.txt
+  models: read               # free AI through GitHub Models
+
+concurrency:
+  group: post-quote          # never runs at the same time as a post
+  cancel-in-progress: false
+
+jobs:
+  refill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: pip install requests
+
+      - name: Write new quotes if running low
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: python refill.py
