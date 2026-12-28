@@ -157,6 +157,39 @@ def save_state(state):
         json.dump(state, f, indent=2)
 
 
+def next_batch(quotes, state):
+    """Pick the next quotes and move the state forward.
+
+    New quotes always go first, in order. Once they run out, old ones are reused
+    in shuffled order, so posting never stops. Adding lines to quotes.txt
+    switches back to the new ones automatically.
+    """
+    if len(quotes) < SLIDES_PER_POST:
+        sys.exit("quotes.txt needs more quotes.")
+
+    start = state["next_quote"]
+    batch = quotes[start:start + SLIDES_PER_POST]
+    if len(batch) == SLIDES_PER_POST:
+        state["next_quote"] = start + SLIDES_PER_POST
+        return batch
+
+    print("No new quotes left, reusing old ones.")
+    order = [i for i in state.get("reuse_order", []) if i < len(quotes)]
+    pos = state.get("reuse_pos", 0)
+    known = set(order)
+    order += [i for i in range(len(quotes)) if i not in known]
+    if "reuse_order" not in state or pos + SLIDES_PER_POST > len(order):
+        # Shuffle each half separately so recently posted quotes don't come right back
+        half = len(order) // 2
+        older, newer = order[:half], order[half:]
+        random.shuffle(older)
+        random.shuffle(newer)
+        order, pos = older + newer, 0
+    state["reuse_order"] = order
+    state["reuse_pos"] = pos + SLIDES_PER_POST
+    return [quotes[i] for i in order[pos:pos + SLIDES_PER_POST]]
+
+
 # ---------------- GITHUB ----------------
 def git(*args):
     subprocess.run(["git", *args], cwd=ROOT, check=True)
@@ -327,10 +360,7 @@ def publish_threads(urls, text):
 def main():
     quotes = load_quotes()
     state = load_state()
-    start = state["next_quote"]
-    batch = quotes[start:start + SLIDES_PER_POST]
-    if len(batch) < SLIDES_PER_POST:
-        sys.exit(f"Out of quotes! Used {start} of {len(quotes)}. Add more lines to quotes.txt.")
+    batch = next_batch(quotes, state)
 
     os.makedirs(IMAGES_DIR, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
@@ -352,7 +382,6 @@ def main():
     if not (TOKEN and USER_ID) and not THREADS_TOKEN:
         sys.exit("No platform secrets found (IG_ACCESS_TOKEN/IG_USER_ID or THREADS_ACCESS_TOKEN).")
 
-    state["next_quote"] = start + SLIDES_PER_POST
     state["posts"] = n + 1
     save_state(state)
     push_images(paths + [STATE_FILE], f"Post {n + 1}: slides {stamp}")
